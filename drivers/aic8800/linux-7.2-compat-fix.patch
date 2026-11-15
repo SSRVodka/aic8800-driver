@@ -1,0 +1,167 @@
+diff --git a/aic8800_fdrv/aicwf_compat_8800d80.c b/aic8800_fdrv/aicwf_compat_8800d80.c
+index faef075..0a7f495 100644
+--- a/aic8800_fdrv/aicwf_compat_8800d80.c
++++ b/aic8800_fdrv/aicwf_compat_8800d80.c
+@@ -42,8 +42,7 @@ int	rwnx_plat_userconfig_load_8800d80(struct rwnx_hw *rwnx_hw){
+     char fw_path[sizeof(aic_fw_path)];
+ 
+     snprintf(fw_path, sizeof(fw_path), "%s/%s", aic_fw_path, "aic8800D80");
+-    strncpy(aic_fw_path, fw_path, sizeof(fw_path) - 1);
+-    aic_fw_path[sizeof(fw_path) - 1] = '\0';
++    rwnx_strscpy(aic_fw_path, fw_path, sizeof(aic_fw_path));
+ #endif
+ 
+     AICWFDBG(LOGINFO, "userconfig file path:%s \r\n", filename);
+diff --git a/aic8800_fdrv/aicwf_compat_8800d80x2.c b/aic8800_fdrv/aicwf_compat_8800d80x2.c
+index eb2bbc6..150f94e 100644
+--- a/aic8800_fdrv/aicwf_compat_8800d80x2.c
++++ b/aic8800_fdrv/aicwf_compat_8800d80x2.c
+@@ -43,8 +43,7 @@ int	rwnx_plat_userconfig_load_8800d80x2(struct rwnx_hw *rwnx_hw){
+     char fw_path[sizeof(aic_fw_path)];
+ 
+     snprintf(fw_path, sizeof(fw_path), "%s/%s", aic_fw_path, "aic8800D80X2");
+-    strncpy(aic_fw_path, fw_path, sizeof(fw_path) - 1);
+-    aic_fw_path[sizeof(fw_path) - 1] = '\0';
++    rwnx_strscpy(aic_fw_path, fw_path, sizeof(aic_fw_path));
+ #endif
+ 
+     AICWFDBG(LOGINFO, "userconfig file path:%s \r\n", filename);
+diff --git a/aic8800_fdrv/rwnx_compat.h b/aic8800_fdrv/rwnx_compat.h
+index 9a5caad..4b1f592 100644
+--- a/aic8800_fdrv/rwnx_compat.h
++++ b/aic8800_fdrv/rwnx_compat.h
+@@ -24,11 +24,21 @@
+ #include <linux/version.h>
+ #include <linux/timer.h>
+ #include <linux/preempt.h>
++#include <linux/string.h>
+ 
+ #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 10, 0)
+ #error "Minimum kernel version supported is 3.10"
+ #endif
+ 
++static inline void rwnx_strscpy(char *dst, const char *src, size_t size)
++{
++	size_t len = size ? strnlen(src, size - 1) : 0;
++
++	memcpy(dst, src, len);
++	if (size)
++		dst[len] = '\0';
++}
++
+ /* Linux 7.0 removed long-deprecated timer aliases. */
+ #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)
+ #define del_timer(timer) timer_delete(timer)
+diff --git a/aic8800_fdrv/rwnx_fw_dump.c b/aic8800_fdrv/rwnx_fw_dump.c
+index eb47c02..2c200ea 100644
+--- a/aic8800_fdrv/rwnx_fw_dump.c
++++ b/aic8800_fdrv/rwnx_fw_dump.c
+@@ -532,8 +532,8 @@ int rwnx_dbgfs_register_fw_dump(struct rwnx_hw *rwnx_hw,
+ 
+     BUILD_BUG_ON(sizeof(CONFIG_RWNX_UM_HELPER_DFLT) >=
+                  sizeof(rwnx_debugfs->helper_cmd));
+-    strncpy(rwnx_debugfs->helper_cmd,
+-            CONFIG_RWNX_UM_HELPER_DFLT, sizeof(rwnx_debugfs->helper_cmd));
++    rwnx_strscpy(rwnx_debugfs->helper_cmd,
++                 CONFIG_RWNX_UM_HELPER_DFLT, sizeof(rwnx_debugfs->helper_cmd));
+     INIT_WORK(&rwnx_debugfs->helper_work, rwnx_um_helper_work);
+     DEBUGFS_ADD_FILE(um_helper, dir_drv, S_IWUSR | S_IRUSR);
+ 
+diff --git a/aic8800_fdrv/rwnx_main.c b/aic8800_fdrv/rwnx_main.c
+index 186040e..703c9d9 100644
+--- a/aic8800_fdrv/rwnx_main.c
++++ b/aic8800_fdrv/rwnx_main.c
+@@ -4621,7 +4621,11 @@ rwnx_cfg80211_remain_on_channel(struct wiphy *wiphy,
+                             #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 8, 0)
+                                 enum nl80211_channel_type channel_type,
+                             #endif
+-                                unsigned int duration, u64 *cookie)
++                                unsigned int duration, u64 *cookie
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
++                                , const u8 *rx_addr
++#endif
++                                )
+ {
+ 	return rwnx_cfg80211_remain_on_channel_(wiphy,
+                             #if LINUX_VERSION_CODE >= KERNEL_VERSION(3, 6, 0)
+diff --git a/aic8800_fdrv/rwnx_msg_tx.c b/aic8800_fdrv/rwnx_msg_tx.c
+index eeaaa13..ccac859 100644
+--- a/aic8800_fdrv/rwnx_msg_tx.c
++++ b/aic8800_fdrv/rwnx_msg_tx.c
+@@ -4704,7 +4704,7 @@ int rwnx_send_dbg_trigger_req(struct rwnx_hw *rwnx_hw, char *msg)
+         return -ENOMEM;
+ 
+     /* Set parameters for the MM_DBG_TRIGGER_REQ message */
+-    strncpy(req->error, msg, sizeof(req->error));
++    rwnx_strscpy(req->error, msg, sizeof(req->error));
+ 
+     /* Send the MM_DBG_TRIGGER_REQ message to LMAC FW */
+     return rwnx_send_msg(rwnx_hw, req, 0, -1, NULL);
+diff --git a/aic8800_fdrv/rwnx_platform.c b/aic8800_fdrv/rwnx_platform.c
+index 72665a1..b984376 100644
+--- a/aic8800_fdrv/rwnx_platform.c
++++ b/aic8800_fdrv/rwnx_platform.c
+@@ -1064,7 +1064,7 @@ static int rwnx_plat_ihex_fw_upload(struct rwnx_plat *rwnx_plat, u8* fw_addr,
+ 
+ #define IHEX_READ8(_val, _cs) {                  \
+         hex_buff[2] = 0;                         \
+-        strncpy(hex_buff, src, 2);               \
++        memcpy(hex_buff, src, 2);                \
+         if (kstrtou8(hex_buff, 16, &_val))       \
+             goto end;                            \
+         src += 2;                                \
+@@ -1074,7 +1074,7 @@ static int rwnx_plat_ihex_fw_upload(struct rwnx_plat *rwnx_plat, u8* fw_addr,
+ 
+ #define IHEX_READ16(_val) {                        \
+         hex_buff[4] = 0;                           \
+-        strncpy(hex_buff, src, 4);                 \
++        memcpy(hex_buff, src, 4);                  \
+         if (kstrtou16(hex_buff, 16, &_val))        \
+             goto end;                              \
+         src += 4;                                  \
+@@ -1083,7 +1083,7 @@ static int rwnx_plat_ihex_fw_upload(struct rwnx_plat *rwnx_plat, u8* fw_addr,
+ 
+ #define IHEX_READ32(_val) {                              \
+         hex_buff[8] = 0;                                 \
+-        strncpy(hex_buff, src, 8);                       \
++        memcpy(hex_buff, src, 8);                        \
+         if (kstrtouint(hex_buff, 16, &_val))             \
+             goto end;                                    \
+         src += 8;                                        \
+@@ -1094,7 +1094,7 @@ static int rwnx_plat_ihex_fw_upload(struct rwnx_plat *rwnx_plat, u8* fw_addr,
+ #define IHEX_READ32_PAD(_val, _nb) {                    \
+         memset(hex_buff, '0', 8);                       \
+         hex_buff[8] = 0;                                \
+-        strncpy(hex_buff, src, (2 * _nb));              \
++        memcpy(hex_buff, src, (2 * _nb));               \
+         if (kstrtouint(hex_buff, 16, &_val))            \
+             goto end;                                   \
+         src += (2 * _nb);                               \
+@@ -1589,8 +1589,7 @@ static int rwnx_plat_patch_load(struct rwnx_hw *rwnx_hw)
+         char fw_path[FW_PATH_MAX_LEN];
+ 
+         snprintf(fw_path, sizeof(fw_path), "%s/%s", aic_fw_path, "aic8800DC");
+-        strncpy(aic_fw_path, fw_path, sizeof(fw_path) - 1);
+-        aic_fw_path[sizeof(fw_path) - 1] = '\0';
++        rwnx_strscpy(aic_fw_path, fw_path, sizeof(aic_fw_path));
+ #endif
+         AICWFDBG(LOGINFO, "testmode=%d\n", testmode);
+         if (chip_sub_id == 0) {
+@@ -3038,7 +3037,7 @@ int ParseQualifiedString(char *In, u32 *Start, char *Out, char LeftQualifier, ch
+     if (c == '\0')
+         return 0;
+     j = (*Start) - 2;
+-    strncpy((char *)Out, (const char *)(In + i), j - i + 1);
++    memcpy(Out, In + i, j - i + 1);
+     return 1;
+ }
+ 
+@@ -3251,7 +3250,7 @@ void rwnx_plat_powerlimit_parsing(char *buffer, int size, char *cc)
+ 					goto exit;
+ 				}
+ 
+-				strncpy(reg_name[forCnt], szLine + i_cc, i - i_cc);
++				memcpy(reg_name[forCnt], szLine + i_cc, i - i_cc);
+ 				reg_name[forCnt][i - i_cc] = '\0';
+ 				AICWFDBG(LOGINFO, "reg_name: %s\n", reg_name[forCnt]);
+ 

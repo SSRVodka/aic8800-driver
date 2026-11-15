@@ -24,10 +24,20 @@
 #include <linux/version.h>
 #include <linux/timer.h>
 #include <linux/preempt.h>
+#include <linux/string.h>
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 10, 0)
 #error "Minimum kernel version supported is 3.10"
 #endif
+
+static inline void rwnx_strscpy(char *dst, const char *src, size_t size)
+{
+	size_t len = size ? strnlen(src, size - 1) : 0;
+
+	memcpy(dst, src, len);
+	if (size)
+		dst[len] = '\0';
+}
 
 /* Linux 7.0 removed long-deprecated timer aliases. */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 0, 0)

@@ -1064,7 +1064,7 @@ static int rwnx_plat_ihex_fw_upload(struct rwnx_plat *rwnx_plat, u8* fw_addr,
 
 #define IHEX_READ8(_val, _cs) {                  \
         hex_buff[2] = 0;                         \
-        strncpy(hex_buff, src, 2);               \
+        memcpy(hex_buff, src, 2);                \
         if (kstrtou8(hex_buff, 16, &_val))       \
             goto end;                            \
         src += 2;                                \
@@ -1074,7 +1074,7 @@ static int rwnx_plat_ihex_fw_upload(struct rwnx_plat *rwnx_plat, u8* fw_addr,
 
 #define IHEX_READ16(_val) {                        \
         hex_buff[4] = 0;                           \
-        strncpy(hex_buff, src, 4);                 \
+        memcpy(hex_buff, src, 4);                  \
         if (kstrtou16(hex_buff, 16, &_val))        \
             goto end;                              \
         src += 4;                                  \
@@ -1083,7 +1083,7 @@ static int rwnx_plat_ihex_fw_upload(struct rwnx_plat *rwnx_plat, u8* fw_addr,
 
 #define IHEX_READ32(_val) {                              \
         hex_buff[8] = 0;                                 \
-        strncpy(hex_buff, src, 8);                       \
+        memcpy(hex_buff, src, 8);                        \
         if (kstrtouint(hex_buff, 16, &_val))             \
             goto end;                                    \
         src += 8;                                        \
@@ -1094,7 +1094,7 @@ static int rwnx_plat_ihex_fw_upload(struct rwnx_plat *rwnx_plat, u8* fw_addr,
 #define IHEX_READ32_PAD(_val, _nb) {                    \
         memset(hex_buff, '0', 8);                       \
         hex_buff[8] = 0;                                \
-        strncpy(hex_buff, src, (2 * _nb));              \
+        memcpy(hex_buff, src, (2 * _nb));               \
         if (kstrtouint(hex_buff, 16, &_val))            \
             goto end;                                   \
         src += (2 * _nb);                               \
@@ -1589,8 +1589,7 @@ static int rwnx_plat_patch_load(struct rwnx_hw *rwnx_hw)
         char fw_path[FW_PATH_MAX_LEN];
 
         snprintf(fw_path, sizeof(fw_path), "%s/%s", aic_fw_path, "aic8800DC");
-        strncpy(aic_fw_path, fw_path, sizeof(fw_path) - 1);
-        aic_fw_path[sizeof(fw_path) - 1] = '\0';
+        rwnx_strscpy(aic_fw_path, fw_path, sizeof(aic_fw_path));
 #endif
         AICWFDBG(LOGINFO, "testmode=%d\n", testmode);
         if (chip_sub_id == 0) {
@@ -3038,7 +3037,7 @@ int ParseQualifiedString(char *In, u32 *Start, char *Out, char LeftQualifier, ch
     if (c == '\0')
         return 0;
     j = (*Start) - 2;
-    strncpy((char *)Out, (const char *)(In + i), j - i + 1);
+    memcpy(Out, In + i, j - i + 1);
     return 1;
 }
 
@@ -3251,7 +3250,7 @@ void rwnx_plat_powerlimit_parsing(char *buffer, int size, char *cc)
 					goto exit;
 				}
 
-				strncpy(reg_name[forCnt], szLine + i_cc, i - i_cc);
+				memcpy(reg_name[forCnt], szLine + i_cc, i - i_cc);
 				reg_name[forCnt][i - i_cc] = '\0';
 				AICWFDBG(LOGINFO, "reg_name: %s\n", reg_name[forCnt]);
 
@@ -3723,4 +3722,3 @@ MODULE_FIRMWARE(RWNX_MAC_FW_NAME);
 #ifndef CONFIG_RWNX_TL4
 MODULE_FIRMWARE(RWNX_MAC_FW_NAME2);
 #endif
-

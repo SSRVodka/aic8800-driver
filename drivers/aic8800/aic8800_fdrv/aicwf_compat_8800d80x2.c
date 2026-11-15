@@ -43,8 +43,7 @@ int	rwnx_plat_userconfig_load_8800d80x2(struct rwnx_hw *rwnx_hw){
     char fw_path[sizeof(aic_fw_path)];
 
     snprintf(fw_path, sizeof(fw_path), "%s/%s", aic_fw_path, "aic8800D80X2");
-    strncpy(aic_fw_path, fw_path, sizeof(fw_path) - 1);
-    aic_fw_path[sizeof(fw_path) - 1] = '\0';
+    rwnx_strscpy(aic_fw_path, fw_path, sizeof(aic_fw_path));
 #endif
 
     AICWFDBG(LOGINFO, "userconfig file path:%s \r\n", filename);
