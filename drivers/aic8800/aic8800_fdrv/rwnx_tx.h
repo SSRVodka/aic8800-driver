@@ -113,6 +113,7 @@ struct rwnx_amsdu {
  * @amsdu Description of amsdu whose first subframe is this buffer
  *        (amsdu.nb = 0 means this buffer is not part of amsdu)
  * @skb skb received from transmission
+ * @mgmt_cookie Cookie returned in the management TX status notification
  * @map_len  Length mapped for DMA (only rwnx_hw_txhdr and data are mapped)
  * @dma_addr DMA address after mapping
  * @desc Buffer description that will be copied in shared mem for FW
@@ -129,6 +130,7 @@ struct rwnx_sw_txhdr {
 #endif
 	u32 need_cfm;
     struct sk_buff *skb;
+    u64 mgmt_cookie;
 
     size_t map_len;
     dma_addr_t dma_addr;

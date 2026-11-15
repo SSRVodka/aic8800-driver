@@ -1630,7 +1630,8 @@ free:
  * @params: Mgmt frame parameters
  * @offchan: Indicate whether the frame must be send via the offchan TXQ.
  *           (is is redundant with params->offchan ?)
- * @cookie: updated with a unique value to identify the frame with upper layer
+ * @cookie: cfg80211 cookie (input since Linux 7.3, output on older kernels);
+ *          NULL for internal frames that need no userspace TX status
  *
  */
 
@@ -1703,7 +1704,10 @@ int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
         return -ENOMEM;
     }
 
-    *cookie = (unsigned long)skb;
+#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 3, 0)
+    if (cookie)
+        *cookie = (unsigned long)skb;
+#endif
 
     /*
      * Move skb->data pointer in order to reserve room for rwnx_txhdr
@@ -1773,6 +1777,7 @@ int rwnx_start_mgmt_xmit(struct rwnx_vif *vif, struct rwnx_sta *sta,
     sw_txhdr->rwnx_sta = sta;
     sw_txhdr->rwnx_vif = vif;
     sw_txhdr->skb = skb;
+    sw_txhdr->mgmt_cookie = cookie ? *cookie : 0;
     sw_txhdr->headroom = headroom;
     sw_txhdr->map_len = skb->len - offsetof(struct rwnx_txhdr, hw_hdr);
 #ifdef CONFIG_RWNX_AMSDUS_TX
@@ -2385,8 +2390,9 @@ int rwnx_txdatacfm(void *pthis, void *host_id)
                        rwnx_txst.acknowledged);
 #endif
         /* Confirm transmission to CFG80211 */
-        cfg80211_mgmt_tx_status(&sw_txhdr->rwnx_vif->wdev,
-                                (unsigned long)skb,
+        if (sw_txhdr->mgmt_cookie)
+            cfg80211_mgmt_tx_status(&sw_txhdr->rwnx_vif->wdev,
+                                sw_txhdr->mgmt_cookie,
                                 (skb->data + sw_txhdr->headroom),
                                 sw_txhdr->frame_len,
                                 rwnx_txst.acknowledged,

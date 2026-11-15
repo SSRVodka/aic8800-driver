@@ -3722,41 +3722,6 @@ void apm_staloss_work_process(struct work_struct *work)
 }
 
 
-void apm_probe_sta_work_process(struct work_struct *work)
-{
-       struct apm_probe_sta *probe_sta = container_of(work, struct apm_probe_sta, apmprobestaWork);
-       struct rwnx_vif *rwnx_vif = container_of(probe_sta, struct rwnx_vif, sta_probe);
-       bool found = false;
-       struct rwnx_sta *cur, *tmp;
-
-       u8 *mac = rwnx_vif->sta_probe.sta_mac_addr;
-
-       RWNX_DBG(RWNX_FN_ENTRY_STR);
-
-	   spin_lock_bh(&rwnx_vif->rwnx_hw->cb_lock);
-       list_for_each_entry_safe(cur, tmp, &rwnx_vif->ap.sta_list, list) {
-               if (!memcmp(cur->mac_addr, mac, ETH_ALEN)) {
-                       found = true;
-                       break;
-               }
-       }
-	   spin_unlock_bh(&rwnx_vif->rwnx_hw->cb_lock);
-
-       printk("sta %pM found = %d\n", mac, found);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0)
-       if(found)
-               cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, 1, 0, false, GFP_ATOMIC);
-       else
-               cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, 0, 0, false, GFP_ATOMIC);
-#else
-       if(found)
-                cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, 1, GFP_ATOMIC);
-        else
-                cfg80211_probe_status(rwnx_vif->ndev, mac, (u64)rwnx_vif->sta_probe.probe_id, 0, GFP_ATOMIC);
-#endif
-       rwnx_vif->sta_probe.probe_id ++;
-}
-
 /**
  * @change_station: Modify a given station. Note that flags changes are not much
  *	validated in cfg80211, in particular the auth/assoc/authorized flags
@@ -3948,12 +3913,6 @@ static int rwnx_cfg80211_start_ap(struct wiphy *wiphy, struct net_device *dev,
 
     RWNX_DBG(RWNX_FN_ENTRY_STR);
 
-    INIT_WORK(&rwnx_vif->sta_probe.apmprobestaWork, apm_probe_sta_work_process);
-    rwnx_vif->sta_probe.apmprobesta_wq = create_singlethread_workqueue("apmprobe_wq");
-    if (!rwnx_vif->sta_probe.apmprobesta_wq) {
-	    txrx_err("insufficient memory to create apmprobe_wq.\n");
-	    return -ENOBUFS;
-    }
     if (rwnx_vif->wdev.iftype == NL80211_IFTYPE_P2P_GO)
 	    rwnx_hw->is_p2p_connected = 1;
     /* Forward the information to the LMAC */
@@ -4173,8 +4132,6 @@ static int rwnx_cfg80211_stop_ap(struct wiphy *wiphy, struct net_device *dev)
     rwnx_txq_vif_deinit(rwnx_hw, rwnx_vif);
     rwnx_del_bcn(&rwnx_vif->ap.bcn);
     rwnx_del_csa(rwnx_vif);
-    flush_workqueue(rwnx_vif->sta_probe.apmprobesta_wq);
-    destroy_workqueue(rwnx_vif->sta_probe.apmprobesta_wq);
 
     netdev_info(dev, "AP Stopped");
 
@@ -4277,42 +4234,6 @@ int rwnx_cfg80211_set_monitor_channel_(struct wiphy *wiphy,
 }
 #endif
 
-
-/**
- * @probe_client: probe an associated client, must return a cookie that it
- *	later passes to cfg80211_probe_status().
- */
-int rwnx_cfg80211_probe_client(struct wiphy *wiphy, struct net_device *dev,
-            const u8 *peer, u64 *cookie)
-{
-    //struct rwnx_hw *rwnx_hw = wiphy_priv(wiphy);
-    struct rwnx_vif *vif = netdev_priv(dev);
-    struct rwnx_sta *sta = NULL;
-
-    RWNX_DBG(RWNX_FN_ENTRY_STR);
-
-    if((RWNX_VIF_TYPE(vif) != NL80211_IFTYPE_AP) && (RWNX_VIF_TYPE(vif) != NL80211_IFTYPE_P2P_GO) &&
-            (RWNX_VIF_TYPE(vif) != NL80211_IFTYPE_AP_VLAN))
-            return -EINVAL;
-
-	spin_lock_bh(&vif->rwnx_hw->cb_lock);
-    list_for_each_entry(sta, &vif->ap.sta_list, list){
-        if (sta->valid && ether_addr_equal(sta->mac_addr, peer))
-            break;
-    }
-	spin_unlock_bh(&vif->rwnx_hw->cb_lock);
-
-    if (!sta)
-        return -ENOENT;
-
-
-    memcpy(vif->sta_probe.sta_mac_addr, peer, 6);
-    queue_work(vif->sta_probe.apmprobesta_wq, &vif->sta_probe.apmprobestaWork);
-
-    *cookie = vif->sta_probe.probe_id;
-
-    return 0;
-}
 
 /**
  * @mgmt_frame_register: Notify driver that a management frame type was
@@ -4579,6 +4500,13 @@ rwnx_cfg80211_remain_on_channel_(struct wiphy *wiphy,
     roc_elem->duration = duration;
     roc_elem->mgmt_roc = mgmt_roc_flag;
     roc_elem->on_chan = false;
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+    /* Save cfg80211's cookie before firmware can report ready/expired. */
+    roc_elem->cookie = *cookie;
+#else
+    roc_elem->cookie = rwnx_hw->roc_cookie_cnt;
+    *cookie = roc_elem->cookie;
+#endif
 
     /* Initialize the OFFCHAN TX queue to allow off-channel transmissions */
     rwnx_txq_offchan_init(rwnx_vif);
@@ -4590,8 +4518,6 @@ rwnx_cfg80211_remain_on_channel_(struct wiphy *wiphy,
     /* If no error, keep all the information for handling of end of procedure */
     if (error == 0) {
 
-        /* Set the cookie value */
-        *cookie = (u64)(rwnx_hw->roc_cookie_cnt);
         if(roc_cfm.status) {
             // failed to roc
             rwnx_hw->roc_elem = NULL;
@@ -4621,7 +4547,12 @@ rwnx_cfg80211_remain_on_channel(struct wiphy *wiphy,
                             #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 8, 0)
                                 enum nl80211_channel_type channel_type,
                             #endif
-                                unsigned int duration, u64 *cookie
+                                unsigned int duration,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+                                u64 cookie
+#else
+                                u64 *cookie
+#endif
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 2, 0)
                                 , const u8 *rx_addr
 #endif
@@ -4637,7 +4568,13 @@ rwnx_cfg80211_remain_on_channel(struct wiphy *wiphy,
                             #if LINUX_VERSION_CODE < KERNEL_VERSION(3, 8, 0)
                                 channel_type,
                             #endif
-                                duration, cookie, false);
+                                duration,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+                                &cookie,
+#else
+                                cookie,
+#endif
+                                false);
 }
 
 /**
@@ -4818,7 +4755,11 @@ struct ieee80211_channel *rwnx_cfg80211_get_channel(struct wiphy *wiphy)
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
 static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
                                  struct cfg80211_mgmt_tx_params *params,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+                                 u64 cookie)
+#else
                                  u64 *cookie)
+#endif
 #else
 static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
                                  struct ieee80211_channel *channel, bool offchan,
@@ -4917,7 +4858,7 @@ static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
             return -EINVAL;
         }
     } else {
-        u64 cookie;
+        u64 roc_cookie = 0;
         int error;
 
 		AICWFDBG(LOGINFO, "mgmt rx remain on chan\n");
@@ -4925,13 +4866,13 @@ static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
         /* Start a ROC procedure for 30ms */
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 8, 0))
         error = rwnx_cfg80211_remain_on_channel_(wiphy, wdev, channel,
-                                                30, &cookie, true);
+                                                30, &roc_cookie, true);
 #elif (LINUX_VERSION_CODE < KERNEL_VERSION(3, 8, 0)) && (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 6, 0))
         error = rwnx_cfg80211_remain_on_channel_(wiphy, wdev, channel, NL80211_CHAN_NO_HT,
-                                                30, &cookie, true);
+                                                30, &roc_cookie, true);
 #else
         error = rwnx_cfg80211_remain_on_channel_(wiphy, dev, channel, NL80211_CHAN_NO_HT,
-                                                30, &cookie, true);
+                                                30, &roc_cookie, true);
 #endif
 
         if (error) {
@@ -4949,7 +4890,12 @@ static int rwnx_cfg80211_mgmt_tx(struct wiphy *wiphy, struct wireless_dev *wdev,
 
 send_frame:
     #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0))
-    return rwnx_start_mgmt_xmit(rwnx_vif, rwnx_sta, params, offchan, cookie);
+    return rwnx_start_mgmt_xmit(rwnx_vif, rwnx_sta, params, offchan,
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(7, 3, 0)
+                                &cookie);
+#else
+                                cookie);
+#endif
     #else
     return rwnx_start_mgmt_xmit(rwnx_vif, rwnx_sta, channel, offchan, wait, buf, len, no_cck, dont_wait_for_ack, cookie);
     #endif /* LINUX_VERSION_CODE >= KERNEL_VERSION(3, 14, 0) */
@@ -6307,7 +6253,9 @@ static struct cfg80211_ops rwnx_cfg80211_ops = {
     .change_beacon = rwnx_cfg80211_change_beacon,
     .stop_ap = rwnx_cfg80211_stop_ap,
     .set_monitor_channel = rwnx_cfg80211_set_monitor_channel,
-    .probe_client = rwnx_cfg80211_probe_client,
+    /* No probe_client/probe_peer: firmware ACK-based probing is not implemented.
+     * Merely finding a station in the association list cannot prove liveness.
+     */
 //    .mgmt_frame_register = rwnx_cfg80211_mgmt_frame_register,
     .set_wiphy_params = rwnx_cfg80211_set_wiphy_params,
     .set_txq_params = rwnx_cfg80211_set_txq_params,

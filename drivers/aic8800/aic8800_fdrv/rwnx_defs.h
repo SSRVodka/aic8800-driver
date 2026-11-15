@@ -329,13 +329,6 @@ struct rwnx_csa {
     struct work_struct work;
 };
 
-struct apm_probe_sta {
-       u8 sta_mac_addr[6];
-       u8 vif_idx;
-       u64 probe_id;
-       struct work_struct apmprobestaWork;
-       struct workqueue_struct *apmprobesta_wq;
-};
 
 /// Possible States of the TDLS link.
 enum tdls_status_tag {
@@ -462,7 +455,6 @@ struct rwnx_vif {
 
 	u8_l key_has_add;
 	u8_l is_p2p_vif;
-	struct apm_probe_sta sta_probe;
 
     #ifdef CONFIG_BR_SUPPORT
 	spinlock_t			    br_ext_lock;
@@ -650,6 +642,7 @@ struct rwnx_sec_phy_chan {
 
 /* Structure that will contains all RoC information received from cfg80211 */
 struct rwnx_roc_elem {
+    u64 cookie; /* Correlates ready/expired events with the request. */
     struct wireless_dev *wdev;
     struct ieee80211_channel *chan;
     unsigned int duration;
