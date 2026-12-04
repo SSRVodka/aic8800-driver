@@ -1757,6 +1757,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
     if ((usb->speed != USB_SPEED_HIGH) && (usb->speed != USB_SPEED_SUPER)) {
         printk("Aic USB device detected speed = %d\n", usb->speed);
         system_reboot(usb_dev);
+        ret = -ENODEV;
         goto out_free_bus;
     }
 
@@ -1766,16 +1767,17 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
         usb_dev->chipid == PRODUCT_ID_AIC8800D81X2 ||
         usb_dev->chipid == PRODUCT_ID_AIC8800D89X2)){
 		rwnx_send_reboot(usb_dev);
+        ret = -ENODEV;
 		goto out_free_bus;
 	}
 
-    if (system_config(usb_dev)) {
+    ret = system_config(usb_dev);
+    if (ret)
         goto out_free_bus;
-    }
 
-    if (aicfw_download_fw(usb_dev)){
+    ret = aicfw_download_fw(usb_dev);
+    if (ret)
         goto out_free_bus;
-    }
     
     usb_dev->app_cmp = true;
 	fw_loaded = 1;
@@ -1785,6 +1787,7 @@ static int aicwf_usb_probe(struct usb_interface *intf, const struct usb_device_i
 out_free_bus:
 	aicwf_bus_deinit(dev);
 	aicwf_rx_deinit(usb_dev->rx_priv);
+    dev_set_drvdata(dev, NULL);
     kfree(bus_if);
 out_free_usb:
     aicwf_usb_deinit(usb_dev);

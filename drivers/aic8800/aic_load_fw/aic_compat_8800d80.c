@@ -385,6 +385,7 @@ int aicfw_download_fw_8800d80(struct aic_usb_dev *usb_dev)
     };
 
     int i = 0;
+    int ret;
 
 #if 0
     if (chip_id == CHIP_REV_U01) {
@@ -435,13 +436,12 @@ int aicfw_download_fw_8800d80(struct aic_usb_dev *usb_dev)
             }
 
 			#endif
-            if (IS_CHIP_ID_H()){
-                if(rwnx_plat_bin_fw_upload_android(usb_dev, RAM_FMAC_FW_ADDR_8800D80_U02, FW_BASE_NAME_8800D80_H_U02))
-                    return -1;
-            } else {
-                if(rwnx_plat_bin_fw_upload_android(usb_dev, RAM_FMAC_FW_ADDR_8800D80_U02, FW_BASE_NAME_8800D80_U02))
-                    return -1;
-            }
+            ret = rwnx_plat_bin_fw_upload_android(usb_dev,
+                    RAM_FMAC_FW_ADDR_8800D80_U02,
+                    IS_CHIP_ID_H() ? FW_BASE_NAME_8800D80_H_U02 :
+                                     FW_BASE_NAME_8800D80_U02);
+            if (ret)
+                return ret;
             #if 0
             if(rwnx_plat_bin_fw_upload_android(usb_dev, FW_RAM_CALIBMODE_ADDR_8800D80_U02, FW_CALIBMODE_NAME_8800D80_U02)) {
                 return -1;

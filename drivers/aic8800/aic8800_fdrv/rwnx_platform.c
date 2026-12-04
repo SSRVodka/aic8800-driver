@@ -34,9 +34,7 @@
 #include "aicwf_compat_8800dc.h"
 #include "aicwf_compat_8800d80.h"
 #include "aicwf_compat_8800d80x2.h"
-#ifdef CONFIG_USE_FW_REQUEST
-#include <linux/firmware.h>
-#endif
+#include "../aicwf_firmware.h"
 
 
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 9, 0))
@@ -594,50 +592,12 @@ static int rwnx_load_firmware(u32 **fw_buf, const char *name, struct device *dev
 {
 
 #ifdef CONFIG_USE_FW_REQUEST
-	const struct firmware *fw = NULL;
-	u32 *dst = NULL;
-	void *buffer=NULL;
-	MD5_CTX md5;
-	unsigned char decrypt[16];
-	int size = 0;
-	int ret = 0;
-
-	AICWFDBG(LOGINFO, "%s: request firmware = %s \n", __func__ ,name);
-
-	ret = request_firmware(&fw, name, NULL);
-
-	if (ret < 0) {
-		AICWFDBG(LOGERROR, "Load %s fail\n", name);
-		release_firmware(fw);
-		return -1;
-	}
-
-	size = fw->size;
-	dst = (u32 *)fw->data;
-
-	if (size <= 0) {
-		AICWFDBG(LOGERROR, "wrong size of firmware file\n");
-		release_firmware(fw);
-		return -1;
-	}
-
-	buffer = vmalloc(size);
-	memset(buffer, 0, size);
-	memcpy(buffer, dst, size);
-
-	*fw_buf = buffer;
-
-	MD5Init(&md5);
-	MD5Update(&md5, (unsigned char *)buffer, size);
-	MD5Final(&md5, decrypt);
-	AICWFDBG(LOGINFO, MD5PINRT, MD5(decrypt));
-
-	release_firmware(fw);
-
-	return size;
+    /* Explicit flat-name mode retained for existing embedded builds. */
+    return aicwf_request_firmware_copy(fw_buf, name, device);
 #else
     void *buffer = NULL;
     char *path = NULL;
+    const char *fw_name;
     struct file *fp = NULL;
     int size = 0, len = 0;// i = 0;
     ssize_t rdlen = 0;
@@ -664,14 +624,23 @@ static int rwnx_load_firmware(u32 **fw_buf, const char *name, struct device *dev
 
     AICWFDBG(LOGINFO, "%s :firmware path = %s  \n", __func__, path);
 
-    /* open the firmware file */
+    fw_name = aicwf_firmware_name(path);
+    if (fw_name) {
+        size = aicwf_request_firmware_copy(fw_buf, fw_name, device);
+        __putname(path);
+        return size;
+    }
+
+    /* Legacy support for explicitly configured nonstandard paths. */
     fp = filp_open(path, O_RDONLY, 0);
-    if (IS_ERR_OR_NULL(fp)) {
-        AICWFDBG(LOGERROR, "%s: %s file failed to open\n", __func__, name);
+    if (IS_ERR(fp)) {
+        int err = PTR_ERR(fp);
+
+        AICWFDBG(LOGERROR, "firmware open failed: %s, error %d (%pe)\n",
+                 path, err, fp);
         *fw_buf = NULL;
         __putname(path);
-        fp = NULL;
-        return -1;
+        return err;
     }
 
     size = i_size_read(file_inode(fp));
@@ -758,14 +727,14 @@ static void rwnx_restore_firmware(u32 **fw_buf)
 }
 
 
-/* buffer is allocated by kzalloc */
+/* buffer is allocated by vmalloc; release with rwnx_release_firmware_common. */
 int rwnx_request_firmware_common(struct rwnx_hw *rwnx_hw, u32** buffer, const char *filename)
 {
     int size;
 
     AICWFDBG(LOGINFO, "### Load file %s\n", filename);
 
-    size = rwnx_load_firmware(buffer, filename, NULL);
+    size = rwnx_load_firmware(buffer, filename, rwnx_hw->dev);
 
     return size;
 }

@@ -20,6 +20,14 @@ JOBS=4 tools/check-kernel-build.sh
 JOBS=4 tools/check-kernel-build.sh /path/to/kernel-7.2/build /path/to/kernel-7.3/build
 ```
 
+## Install and reload
+
+```sh
+sudo make -C drivers/aic8800 install
+sudo modprobe -r aic8800_fdrv aic_load_fw
+sudo modprobe aic8800_fdrv
+```
+
 ## Update Log
 
 - 7.1: `net_device` → `wireless_dev`; 802.11 frame layout managements;
@@ -34,6 +42,7 @@ JOBS=4 tools/check-kernel-build.sh /path/to/kernel-7.2/build /path/to/kernel-7.3
     
     - `cfg80211_probe_status`: `link_id`;
 
+    - use `request_firmware()` API
 
 ## References
 
